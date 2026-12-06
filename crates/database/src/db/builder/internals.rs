@@ -77,34 +77,31 @@ pub trait BuilderInternals {
     /// Fails when the driver doesn't support `UPDATE ... RETURNING`, when the query fails, or when
     /// the returned row doesn't map into `T`.
     fn update_returning_first<T: FromRow>(&self, values: Values) -> impl Future<Output = Result<Option<T>>> + Send;
+
+    /// The same query as an untyped row query, dropping model eager loads so a subsystem can
+    /// project columns for a subquery.
+    fn untyped(&self) -> Builder;
 }
 
 impl ConditionInternals for Condition {
     fn column_test(&self) -> Option<ColumnTest<'_>> {
-        let (column, test) = match &self.0 {
-            ConditionKind::Typed(condition, _) => return condition.column_test(),
-            ConditionKind::Compare(column, operator, Expr(ExprKind::Value(value))) => {
+        let (condition, negated) = match &self.0 {
+            ConditionKind::Not(condition) => (&**condition, true),
+            _ => (self, false),
+        };
+        let (column, test) = match &condition.0 {
+            ConditionKind::Typed(condition, _) if !negated => return condition.column_test(),
+            ConditionKind::Compare(column, operator, Expr(ExprKind::Value(value))) if !negated => {
                 (column, Test::Compare(*operator, value))
             }
-            ConditionKind::Null(column) => (column, Test::Null { negated: false }),
+            ConditionKind::Null(column) => (column, Test::Null { negated }),
             ConditionKind::In(column, List::Items(items)) => (
                 column,
                 Test::In {
                     values: values(items)?,
-                    negated: false,
+                    negated,
                 },
             ),
-            ConditionKind::Not(condition) => match &condition.0 {
-                ConditionKind::Null(column) => (column, Test::Null { negated: true }),
-                ConditionKind::In(column, List::Items(items)) => (
-                    column,
-                    Test::In {
-                        values: values(items)?,
-                        negated: true,
-                    },
-                ),
-                _ => return None,
-            },
             _ => return None,
         };
         let (qualifiers, column) = named(column)?;
@@ -141,6 +138,10 @@ impl<M> BuilderInternals for Builder<M> {
     #[track_caller]
     fn update_returning_first<T: FromRow>(&self, values: Values) -> impl Future<Output = Result<Option<T>>> + Send {
         Builder::update_returning_first(self, values)
+    }
+
+    fn untyped(&self) -> Builder {
+        self.retyped::<()>()
     }
 }
 

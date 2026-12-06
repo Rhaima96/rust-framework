@@ -261,7 +261,7 @@ async fn application_with(url: impl Into<String>, configure: impl FnOnce(&mut Co
         let connection = db::default_connection()?;
         for table in ["jobs", "failed_jobs"] {
             connection
-                .query(db::sqlx::AssertSqlSafe(format!("DROP TABLE IF EXISTS {table}")))
+                .query(db::AssertSqlSafe(format!("DROP TABLE IF EXISTS {table}")))
                 .statement()
                 .await?;
         }
@@ -308,7 +308,7 @@ async fn statement(app: &Application, sql: &str) {
             db::Driver::MySql | db::Driver::MariaDb => sql.replace("+00:00'", "'"),
             _ => sql.to_owned(),
         };
-        connection.query(db::sqlx::AssertSqlSafe(sql)).statement().await
+        connection.query(db::AssertSqlSafe(sql)).statement().await
     })
     .await
     .unwrap();
@@ -637,7 +637,7 @@ async fn skip_locked_contract(app: &Application) {
         .await
         .unwrap();
 
-    // With SKIP LOCKED, the worker skips the row locked by `tx` and claims the second job right away.
+    // With `SKIP LOCKED`, the worker skips the row `tx` locked and claims the second job right away...
     tokio::time::timeout(
         Duration::from_secs(5),
         app.command("queue:work --stop-when-empty --max-jobs=1"),
@@ -653,7 +653,7 @@ async fn skip_locked_contract(app: &Application) {
     assert_eq!(records(app).await, ["second", "first"]);
     assert!(rows(app).await.is_empty());
 
-    // Eight concurrent workers claim distinct jobs without losing or duplicating any.
+    // Eight concurrent workers claim distinct jobs without losing or duplicating any...
     for index in 0..16 {
         dispatch(app, Note(format!("job-{index}"))).await;
     }
