@@ -146,13 +146,10 @@ pub async fn mysql_or_mariadb_url() -> laravel::Result<String> {
 /// as MySQL's does, and the transaction has to start again.
 #[cfg(feature = "database-mysql")]
 pub fn is_snapshot_conflict(error: &laravel::Error) -> bool {
-    use laravel::db::sqlx;
-
-    matches!(
-        error.downcast_ref::<sqlx::Error>(),
-        Some(sqlx::Error::Database(error))
-            if error.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>().is_some_and(|error| error.number() == 1020)
-    )
+    error
+        .downcast_ref::<laravel::db::DatabaseError>()
+        .and_then(laravel::db::DatabaseError::as_server_error)
+        .is_some_and(|error| error.mysql_errno == Some(1020))
 }
 
 /// Whether the default connection's server is MariaDB with `innodb_snapshot_isolation` on. Other
@@ -171,8 +168,8 @@ pub async fn snapshot_isolation() -> laravel::Result<bool> {
 #[cfg(any(feature = "database-postgres", feature = "database-mysql"))]
 pub async fn fresh_database(url: &str, name: &str) -> laravel::Result<laravel::config::database::ConnectionConfig> {
     use laravel::config::database::{ConnectionConfig, Database};
+    use laravel::db::AssertSqlSafe;
     use laravel::db::DatabaseManager;
-    use laravel::db::sqlx::AssertSqlSafe;
 
     let (server, _) = url.rsplit_once('/').expect("the URL names a database");
     let force = if url.starts_with("postgres") {
@@ -192,12 +189,49 @@ pub async fn fresh_database(url: &str, name: &str) -> laravel::Result<laravel::c
     Ok(ConnectionConfig::new(format!("{server}/{name}")))
 }
 
+/// Runs `run` and returns its result alongside the SQL statements executed during it.
+#[cfg(feature = "database")]
+pub async fn statements<T>(run: impl AsyncFnOnce() -> laravel::Result<T>) -> laravel::Result<(T, Vec<String>)> {
+    let statements = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let listening = std::sync::Arc::new(std::sync::Mutex::new(true));
+    laravel::db::listen({
+        let statements = std::sync::Arc::clone(&statements);
+        let listening = std::sync::Arc::clone(&listening);
+        move |query| {
+            if *listening.lock().unwrap() {
+                statements.lock().unwrap().push(query.sql.clone());
+            }
+        }
+    });
+    let result = run().await?;
+    *listening.lock().unwrap() = false;
+    let statements = std::mem::take(&mut *statements.lock().unwrap());
+
+    Ok((result, statements))
+}
+
 /// The message of the panic that `assertion` fails with.
 #[track_caller]
 pub fn failure(assertion: impl FnOnce()) -> String {
     let panic =
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(assertion)).expect_err("the assertion should fail");
 
+    panic_message(&*panic)
+}
+
+/// The message of the panic that awaiting `future`, or dropping its output, fails with.
+pub async fn awaited_failure(future: impl std::future::IntoFuture) -> String {
+    use futures_util::FutureExt;
+
+    let panic = std::panic::AssertUnwindSafe(async { drop(future.await) })
+        .catch_unwind()
+        .await
+        .expect_err("awaiting should fail");
+
+    panic_message(&*panic)
+}
+
+fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
     panic
         .downcast_ref::<String>()
         .cloned()
