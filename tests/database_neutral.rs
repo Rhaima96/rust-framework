@@ -1571,11 +1571,7 @@ async fn temporal_and_decimal_contract(connection: &Connection) -> laravel::Resu
     let result = db::query!(connection, "SELECT {past} AS before_epoch")
         .scalar::<Timestamp>()
         .await;
-    if matches!(connection.driver(), Driver::MySql | Driver::MariaDb) && mariadb(connection).await? {
-        assert!(result.is_err(), "MariaDB reads a TIMESTAMP before the epoch as NULL");
-    } else {
-        assert_eq!(result?, Some(past));
-    }
+    assert_eq!(result?, Some(past));
     let precise: DateTime = "1999-12-31T23:59:59.123456789".parse()?;
     // Every database stores the bind truncated to the connection's microseconds, where PostgreSQL...
     // would round it and SQLite would keep nanoseconds...
