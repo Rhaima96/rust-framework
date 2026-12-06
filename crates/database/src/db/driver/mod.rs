@@ -190,6 +190,23 @@ impl DriverConn {
         })
     }
 
+    /// Warns when a MySQL or MariaDB connection reached the other server. Other backends have
+    /// nothing to check.
+    pub(crate) fn warn_on_server_mismatch(&mut self, mariadb: bool) -> BoxFuture<'_, ()> {
+        #[cfg(not(feature = "database-mysql"))]
+        let _ = mariadb;
+        Box::pin(async move {
+            match self {
+                #[cfg(feature = "database-postgres")]
+                Self::Postgres(_) => {}
+                #[cfg(feature = "database-mysql")]
+                Self::MySql(conn) => conn.warn_on_server_mismatch(mariadb).await,
+                #[cfg(feature = "database-sqlite")]
+                Self::Sqlite(_) => {}
+            }
+        })
+    }
+
     pub(crate) fn is_closed(&self) -> bool {
         match self {
             #[cfg(feature = "database-postgres")]

@@ -1947,3 +1947,62 @@ async fn query_errors_point_at_the_query_in_application_code() -> laravel::Resul
     })
     .await
 }
+
+/// Connects to `url` under its own scheme and the other one, with two queries at once each time,
+/// and returns the warnings logged.
+#[cfg(feature = "database-mysql")]
+async fn server_mismatch_warnings(url: &str) -> laravel::Result<Vec<serde_json::Value>> {
+    let (scheme, rest) = url.split_once("://").expect("the URL has a scheme");
+    let other = match scheme {
+        "mariadb" => format!("mysql://{rest}"),
+        _ => format!("mariadb://{rest}"),
+    };
+    let manager = application().resolve::<DatabaseManager>().await;
+    let (lines, _guard) = crate::support::Lines::capture();
+    for url in [url.to_owned(), other] {
+        let connection = manager.connect(ConnectionConfig::new(url))?;
+        // Two connections at once: only the pool's first one asks the server.
+        let (first, second) = tokio::join!(
+            connection.query("SELECT SLEEP(0.1)").statement(),
+            connection.query("SELECT SLEEP(0.1)").statement(),
+        );
+        first?;
+        second?;
+        connection.close().await;
+    }
+    Ok(lines
+        .json()
+        .into_iter()
+        .filter(|line| line["level"] == "WARN")
+        .collect())
+}
+
+#[cfg(feature = "database-mysql")]
+#[tokio::test]
+#[ignore = "requires LARAVEL_TEST_MARIADB_URL pointing to a `mariadb://` MariaDB server"]
+async fn a_mysql_url_that_reaches_mariadb_warns_once() -> laravel::Result<()> {
+    let warnings = server_mismatch_warnings(&std::env::var("LARAVEL_TEST_MARIADB_URL")?).await?;
+    assert_eq!(warnings.len(), 1, "{warnings:#?}");
+    let message = warnings[0]["fields"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("selects MySQL, but its server is MariaDB"),
+        "{message}"
+    );
+    assert!(message.contains("use a `mariadb://` URL"), "{message}");
+    Ok(())
+}
+
+#[cfg(feature = "database-mysql")]
+#[tokio::test]
+#[ignore = "requires LARAVEL_TEST_MYSQL_URL pointing to a `mysql://` MySQL server"]
+async fn a_mariadb_url_that_reaches_mysql_warns_once() -> laravel::Result<()> {
+    let warnings = server_mismatch_warnings(&std::env::var("LARAVEL_TEST_MYSQL_URL")?).await?;
+    assert_eq!(warnings.len(), 1, "{warnings:#?}");
+    let message = warnings[0]["fields"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("selects MariaDB, but its server is MySQL"),
+        "{message}"
+    );
+    assert!(message.contains("use a `mysql://` URL"), "{message}");
+    Ok(())
+}

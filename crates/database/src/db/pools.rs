@@ -56,6 +56,8 @@ pub(crate) struct Pool {
     test_pinned: bool,
     pg_checkout_savepoint: bool,
     sqlite_in_memory: bool,
+    /// Whether the first connection checked which server it reached.
+    server_checked: AtomicBool,
     permits: Arc<Semaphore>,
     state: Mutex<PoolState>,
     drained: Notify,
@@ -86,6 +88,7 @@ impl Pool {
             test_pinned,
             pg_checkout_savepoint,
             sqlite_in_memory,
+            server_checked: AtomicBool::new(false),
             permits: Arc::new(Semaphore::new(max_connections as usize)),
             state: Mutex::new(PoolState {
                 idle: Vec::new(),
@@ -282,6 +285,10 @@ impl Pool {
         }
 
         let mut conn = DriverConn::connect(&self.options, deadline).await?;
+        if !self.server_checked.swap(true, Ordering::Relaxed) {
+            conn.warn_on_server_mismatch(self.options.driver() == Driver::MariaDb)
+                .await;
+        }
         for statement in self.init_sql.iter() {
             if let Err(error) = conn.execute_simple(statement.as_str()).await {
                 conn.close().await;

@@ -79,6 +79,29 @@ impl MySqlConn {
         Ok(wrapper)
     }
 
+    /// Warns when a connection configured for MySQL reached a MariaDB server, or the other way
+    /// around. The query builder writes the configured dialect, which the other server rejects in
+    /// places, such as upserts. A failed check leaves the connection alone.
+    pub(crate) async fn warn_on_server_mismatch(&mut self, mariadb: bool) {
+        let Ok(Some(version)) = self.conn.query_first::<String, _>("SELECT VERSION()").await else {
+            return;
+        };
+        let server_is_mariadb = version.contains("MariaDB");
+        if server_is_mariadb == mariadb {
+            return;
+        }
+        let (configured, server, scheme) = if server_is_mariadb {
+            ("MySQL", "MariaDB", "mariadb")
+        } else {
+            ("MariaDB", "MySQL", "mysql")
+        };
+        tracing::warn!(
+            version,
+            "database connection selects {configured}, but its server is {server} {version}: use a `{scheme}://` \
+             URL or the {server} driver so the query builder writes {server}'s SQL"
+        );
+    }
+
     pub(crate) const fn is_closed(&self) -> bool {
         self.broken
     }
