@@ -548,10 +548,15 @@ impl Compiler<'_> {
                 self.expr(pattern)?;
             }
             Driver::MySql | Driver::MariaDb => {
-                self.expr(expr)?;
-                // A JSON path reads as binary text, which would compare case.
+                // A JSON path reads as binary text, which would compare case. MariaDB releases
+                // without the fix for MDEV-35496, such as 10.11 before 10.11.12, 11.4 before 11.4.6
+                // and 11.7, read it as utf8mb3, which the utf8mb4 collation rejects, so convert it.
                 if case == Case::Insensitive && matches!(expr.0, ExprKind::Json(_)) {
-                    self.sql.push_str(" collate utf8mb4_unicode_ci");
+                    self.sql.push_str("convert(");
+                    self.expr(expr)?;
+                    self.sql.push_str(" using utf8mb4) collate utf8mb4_unicode_ci");
+                } else {
+                    self.expr(expr)?;
                 }
                 let _ = write!(self.sql, "{not} like ");
                 self.expr(pattern)?;

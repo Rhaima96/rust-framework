@@ -2441,7 +2441,7 @@ fn new_conditions_group_safely_in_nested_logical_expressions_across_dialects() {
                 "or json_type(json_extract(`preferences`, '$.\"notifications\".\"email\"')) = json_type('null')) ",
                 "or not (`team_id` <=> ?) ",
                 "or `name` like ? ",
-                "or json_unquote(json_extract(`preferences`, '$.\"theme\"')) collate utf8mb4_unicode_ci like ?) ",
+                "or convert(json_unquote(json_extract(`preferences`, '$.\"theme\"')) using utf8mb4) collate utf8mb4_unicode_ci like ?) ",
                 "and not (`name` like ? ",
                 "or coalesce(json_contains(`roles`, ?), 0)) ",
                 "and ((year(`created_at`) = ? and month(`created_at`) >= ?) ",
