@@ -499,8 +499,8 @@ impl<'a> Schema<'a> {
                             .into(),
                     )
                     .bind(table.quoted(driver)),
-                Driver::MySql | Driver::MariaDb => {
-                    on.query(
+                Driver::MySql => on
+                    .query(
                         "select column_name as `name`, column_type as `type_name`, (is_nullable = 'YES') as `nullable`, \
                          column_default as `default_value`, (extra like '%auto_increment%') as `auto_increment`, \
                          nullif(column_comment, '') as `comment` from information_schema.columns \
@@ -508,8 +508,23 @@ impl<'a> Schema<'a> {
                             .into(),
                     )
                     .bind(table.schema.clone())
-                    .bind(table.name.clone())
-                }
+                    .bind(table.name.clone()),
+                // MariaDB stores a `json` column as `longtext` with the `json_valid` check it adds itself,
+                // so a column with that check reads as `json`, as it does on MySQL.
+                Driver::MariaDb => on
+                    .query(
+                        "select c.column_name as `name`, case when c.data_type = 'longtext' and exists \
+                         (select 1 from information_schema.check_constraints k \
+                         where k.constraint_schema = c.table_schema and k.table_name = c.table_name \
+                         and k.check_clause = concat('json_valid(`', replace(c.column_name, '`', '``'), '`)')) \
+                         then 'json' else c.column_type end as `type_name`, (c.is_nullable = 'YES') as `nullable`, \
+                         c.column_default as `default_value`, (c.extra like '%auto_increment%') as `auto_increment`, \
+                         nullif(c.column_comment, '') as `comment` from information_schema.columns c \
+                         where c.table_schema = coalesce(?, database()) and c.table_name = ? order by c.ordinal_position"
+                            .into(),
+                    )
+                    .bind(table.schema.clone())
+                    .bind(table.name.clone()),
                 Driver::Sqlite => {
                     let master = format!("{}.sqlite_master", quote(driver, table.sqlite_schema()));
                     on.query(format!(

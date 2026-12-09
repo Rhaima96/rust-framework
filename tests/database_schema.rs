@@ -1565,3 +1565,36 @@ async fn column_values_round_trip_on_postgres() -> laravel::Result<()> {
 async fn column_values_round_trip_on_mysql() -> laravel::Result<()> {
     column_values_round_trip(connect(&crate::support::mysql_or_mariadb_url().await?)).await
 }
+
+#[cfg(feature = "database-mysql")]
+#[tokio::test]
+#[ignore = "requires LARAVEL_TEST_MYSQL_URL pointing to a disposable MySQL or MariaDB database"]
+async fn mysql_reports_a_json_column_as_json() -> laravel::Result<()> {
+    let db = connect(&crate::support::mysql_or_mariadb_url().await?);
+    db.schema().drop_if_exists("sb_documents").await?;
+    db.schema()
+        .create("sb_documents", |table| {
+            table.json("options");
+            table.jsonb("meta").nullable();
+            table.long_text("bio");
+        })
+        .await?;
+
+    let types: Vec<(String, String)> = db
+        .schema()
+        .columns("sb_documents")
+        .await?
+        .into_iter()
+        .map(|column| (column.name, column.type_name))
+        .collect();
+    db.schema().drop("sb_documents").await?;
+    assert_eq!(
+        types,
+        [
+            ("options".to_owned(), "json".to_owned()),
+            ("meta".to_owned(), "json".to_owned()),
+            ("bio".to_owned(), "longtext".to_owned()),
+        ]
+    );
+    Ok(())
+}
