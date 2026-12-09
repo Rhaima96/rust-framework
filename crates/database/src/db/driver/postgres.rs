@@ -1108,6 +1108,7 @@ impl PgRow {
             Type::DATE => self.decode_date(index)?.into(),
             Type::TIME => self.decode_time(index)?.into(),
             Type::UUID => self.decode_uuid(index)?.into(),
+            Type::BYTEA => Value::Binary(Some(self.decode_bytes(index)?.into())),
             _ => self.decode_string(index)?.into(),
         })
     }

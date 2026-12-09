@@ -574,6 +574,23 @@ impl MySqlRow {
         self.0.columns_ref()[index].flags().contains(ColumnFlags::UNSIGNED_FLAG)
     }
 
+    /// Whether the column is a `binary`, `varbinary`, or `blob`, which the binary character set
+    /// (63) marks among the string types.
+    fn is_binary(&self, index: usize) -> bool {
+        let column = &self.0.columns_ref()[index];
+        column.character_set() == 63
+            && matches!(
+                column.column_type(),
+                ColumnType::MYSQL_TYPE_VARCHAR
+                    | ColumnType::MYSQL_TYPE_VAR_STRING
+                    | ColumnType::MYSQL_TYPE_STRING
+                    | ColumnType::MYSQL_TYPE_TINY_BLOB
+                    | ColumnType::MYSQL_TYPE_MEDIUM_BLOB
+                    | ColumnType::MYSQL_TYPE_LONG_BLOB
+                    | ColumnType::MYSQL_TYPE_BLOB
+            )
+    }
+
     pub(crate) fn decode_bool(&self, index: usize) -> crate::Result<bool> {
         let col = self.col_type(index);
         match self.cell(index)? {
@@ -782,6 +799,7 @@ impl MySqlRow {
             ColumnType::MYSQL_TYPE_DATETIME | ColumnType::MYSQL_TYPE_DATETIME2 => self.decode_datetime(index)?.into(),
             ColumnType::MYSQL_TYPE_DATE | ColumnType::MYSQL_TYPE_NEWDATE => self.decode_date(index)?.into(),
             ColumnType::MYSQL_TYPE_TIME | ColumnType::MYSQL_TYPE_TIME2 => self.decode_time(index)?.into(),
+            _ if self.is_binary(index) => Value::Binary(Some(Cow::Owned(self.decode_bytes(index)?))),
             _ => self.decode_string(index)?.into(),
         })
     }

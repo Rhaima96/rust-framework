@@ -263,6 +263,7 @@ fn to_json(value: &Value<'static>) -> Json {
         Value::Decimal(Some(value)) => tagged("decimal", value.to_string()),
         Value::Uuid(Some(value)) => tagged("uuid", value.to_string()),
         Value::Ulid(Some(value)) => tagged("ulid", value.to_string()),
+        Value::Binary(Some(value)) => tagged("binary", CURSOR.encode(value)),
         _ => Json::Null,
     }
 }
@@ -290,6 +291,7 @@ fn from_json(json: Json) -> Option<Value<'static>> {
                 "decimal" => value.parse::<crate::numeric::Decimal>().ok()?.into(),
                 "uuid" => value.parse::<crate::str::Uuid>().ok()?.into(),
                 "ulid" => value.parse::<crate::str::Ulid>().ok()?.into(),
+                "binary" => Value::Binary(Some(Cow::Owned(CURSOR.decode(value).ok()?))),
                 _ => return None,
             }
         }

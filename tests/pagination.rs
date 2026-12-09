@@ -615,6 +615,40 @@ async fn cursor_contract(app: Application) -> laravel::Result<()> {
         assert_eq!(start.previous_cursor(), None);
         assert!(start.next_cursor().is_some());
 
+        let connection = db::default_connection()?;
+        connection.schema().drop_if_exists("cursor_keys").await?;
+        connection
+            .schema()
+            .create("cursor_keys", |table| {
+                table.binary("key");
+                table.string("name");
+            })
+            .await?;
+        db::table("cursor_keys")
+            .insert([
+                values! { key: vec![0x02_u8, 0x00], name: "third" },
+                values! { key: vec![0x00_u8, 0xff], name: "first" },
+                values! { key: vec![0x01_u8], name: "second" },
+            ])
+            .await?;
+        let keys = || db::table("cursor_keys").select(["key", "name"]).order_by("key");
+        let mut names = Vec::new();
+        let mut cursor = None;
+        // A cursor that can't hold the key starts over at the first page, so stop after a few.
+        for _ in 0..4 {
+            let page = keys()
+                .cursor_paginate::<(Vec<u8>, String)>(1)
+                .cursor(cursor)
+                .await?;
+            names.extend(page.items().iter().map(|(_, name)| name.clone()));
+            cursor = page.next_cursor();
+            if cursor.is_none() {
+                break;
+            }
+        }
+        assert_eq!(names, ["first", "second", "third"], "a binary column orders the cursor");
+        connection.schema().drop("cursor_keys").await?;
+
         let articles = Article::query().with(Article::author).cursor_paginate(3).await?;
         let rest = Article::query()
             .with(Article::author)
