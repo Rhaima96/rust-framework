@@ -291,7 +291,7 @@ fn from_json(json: Json) -> Option<Value<'static>> {
                 "decimal" => value.parse::<crate::numeric::Decimal>().ok()?.into(),
                 "uuid" => value.parse::<crate::str::Uuid>().ok()?.into(),
                 "ulid" => value.parse::<crate::str::Ulid>().ok()?.into(),
-                "binary" => Value::Binary(Some(Cow::Owned(CURSOR.decode(value).ok()?))),
+                "binary" => Value::Binary(Some(CURSOR.decode(value).ok()?.into())),
                 _ => return None,
             }
         }

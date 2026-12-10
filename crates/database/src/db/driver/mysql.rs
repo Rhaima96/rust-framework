@@ -799,7 +799,7 @@ impl MySqlRow {
             ColumnType::MYSQL_TYPE_DATETIME | ColumnType::MYSQL_TYPE_DATETIME2 => self.decode_datetime(index)?.into(),
             ColumnType::MYSQL_TYPE_DATE | ColumnType::MYSQL_TYPE_NEWDATE => self.decode_date(index)?.into(),
             ColumnType::MYSQL_TYPE_TIME | ColumnType::MYSQL_TYPE_TIME2 => self.decode_time(index)?.into(),
-            _ if self.is_binary(index) => Value::Binary(Some(Cow::Owned(self.decode_bytes(index)?))),
+            _ if self.is_binary(index) => Value::Binary(Some(self.decode_bytes(index)?.into())),
             _ => self.decode_string(index)?.into(),
         })
     }
